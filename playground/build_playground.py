@@ -313,7 +313,7 @@ fl('Bpm', 'BPM', 124.0, 60.0, 180.0, page=pf)
 menu(pf, 'Autobeat', 'Auto beat (A)', ['off', 'hits', 'tempo'],
      ['Off: pulse at the BPM slider', 'Hits: pulse on every kick', 'Tempo: lock to the detected BPM'])
 fl('Beatsens', 'Beat sensitivity', 0.5, page=pf)
-fl('Audiolevel', 'Bass level (meter)', 0.0, page=pf)
+fl('Audiolevel', 'Beat band level (meter)', 0.0, page=pf)
 c.par.Audiolevel.readOnly = True
 fl('Beatphase', 'Beat phase', 1.0, page=pf)
 c.par.Beatphase.readOnly = True
