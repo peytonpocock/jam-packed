@@ -638,7 +638,7 @@ def on_frame():
 
 
 def clip_seconds(entry, c):
-    """How long to show a clip: its own length (finishing the crossfade as it ends), or Cliplength."""
+    """How long to show a clip: its own length (finishing the crossfade as it ends), or Clipbars bars at the BPM."""
     if c.par.Wholeclip.eval():
         try:
             dur = float((entry or {}).get('duration_s') or 0)
@@ -646,7 +646,7 @@ def clip_seconds(entry, c):
             dur = 0
         if dur > 0:
             return max(2.0, dur - c.par.Fadetime.eval())
-    return c.par.Cliplength.eval()
+    return max(1, c.par.Clipbars.eval()) * 4 * 60.0 / max(c.par.Bpm.eval(), 1.0)
 
 
 def reload_library():

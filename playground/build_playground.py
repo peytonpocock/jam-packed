@@ -276,7 +276,11 @@ fl('Videosat', 'Video saturation', 1.0, 0.0, 2.0, page=pv)
 t = pv.appendToggle('Wholeclip', label='Play whole clip')[0]
 t.default = True
 t.val = True
-fl('Cliplength', 'Seconds per clip (if not whole)', 15.0, 3.0, 60.0, page=pv)
+pv.appendInt('Clipbars', label='Bars per clip (if not whole)')
+c.par.Clipbars.normMin, c.par.Clipbars.normMax = 1, 32
+c.par.Clipbars.min, c.par.Clipbars.clampMin = 1, True
+c.par.Clipbars.default = 8
+c.par.Clipbars = 8
 fl('Fadetime', 'Crossfade seconds', 2.0, 0.0, 8.0, page=pv)
 pv.appendInt('Energymin', label='Energy from')[0].normMin = 1
 pv.appendInt('Energymax', label='Energy to')[0].normMax = 5
@@ -387,6 +391,9 @@ pc.appendPulse('Calibrate', label='Capture empty room (C)')
 pc.appendPulse('Clearbg', label='Clear room capture (X)')
 pc.appendToggle('Usebg', label='Use room capture')
 fl('Sensitivity', 'Sensitivity', 0.5, page=pc)
+fl('Stillfade', 'Fade still areas', 0.0, page=pc)
+fl('Stilltime', 'Fade after still for (seconds)', 4.0, 0.5, 30.0, page=pc)
+fl('Motionsens', 'Movement sensitivity', 0.5, page=pc)
 fl('Near', 'Near', 0.0, 0.0, 10.0, page=pc)
 fl('Far', 'Far', 10.0, 0.0, 10.0, page=pc)
 c.par.Far = 10.0
@@ -502,8 +509,23 @@ set_uniforms(pres, [
     ('uBg', [P('Usebg'), P('Sensitivity'), M('Aichannel'), 0]),
     ('uHy', [M('Hybridmode'), P('Hybridweight'), P('Roomsens'), 0]),
 ])
+# Fade what hasn't moved for a while (Camera page: Fade still areas / Still for)
+mfb = jam.create(feedbackTOP, 'motion_fb')
+connect(mfb, pres)
+place(mfb, 3, 3)
+motion = glsl(jam, 'motion', 'motion.glsl', 4, 3, PRES_W, PRES_H, float_fmt=True)
+connect(motion, srcsw, mfb)
+setpar(mfb, 'top', motion.name)
+set_uniforms(motion, [
+    ('uMo', [P('Flip'), "math.exp(-1.0 / (max(project.cookRate, 1) * max(op('controls').par.Stilltime.eval(), 0.1)))",
+             P('Motionsens'), 0]),
+])
+still = glsl(jam, 'still', 'still.glsl', 4, 2, PRES_W, PRES_H, float_fmt=True)
+connect(still, pres, motion)
+set_uniforms(still, [('uStill', [P('Stillfade'), 0, 0, 0])])
+
 blur = jam.create(blurTOP, 'presence_blur')
-connect(blur, pres)
+connect(blur, still)
 setpar(blur, 'size', 4)
 place(blur, 4, 1)
 

@@ -67,6 +67,10 @@ the "Developer Toolkit Browser" depth samples.
 
 **Webcam:** press **C**, step out of view within 3 seconds, and come back. Now only people light up, with simulated depth shading. Use **Sensitivity** if bits of the room show up or parts of you go missing. Not working? Set Source to **Demo dancers** to keep playing.
 
+**Fade still areas** (Camera page) fades anything that hasn't moved for **Fade after still for** seconds, so a static background drops out and moving people keep their detail. **Movement sensitivity** sets how small a movement counts. Someone standing perfectly still will fade too, and comes straight back when they move.
+
+**Bars per clip** (Video page) sets how long each clip plays when **Play whole clip** is off, counted in bars of 4 beats at the current BPM, so cuts land on the music.
+
 **Kinect (once its USB issue is fixed):**
 
 1. On the **controls** node, open the **Camera** page and set **Source** to **Kinect**.
@@ -162,7 +166,7 @@ On the FX page, **Auto beat** (key A) makes the Beat pulse follow the music:
 - **Hits**: one pulse on every kick drum.
 - **Tempo**: works out the BPM (the slider moves on its own) and pulses in time, staying locked to the kicks.
 
-Turn **Beat pulse** up to see it. **Bass level** shows what it hears, and **Beat sensitivity** catches more or fewer hits.
+Turn **Beat pulse** up to see it. **Beat band level** shows what it hears, and **Beat sensitivity** catches more or fewer hits.
 
 ### Audio page
 
