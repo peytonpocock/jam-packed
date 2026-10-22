@@ -337,6 +337,10 @@ for n, l in (('Bass', 'Bass (meter)'), ('Mid', 'Mids (meter)'), ('High', 'Highs 
     fl(n, l, 0.0, page=pa)
 for n in ('Inputlevel', 'Bass', 'Mid', 'High'):
     getattr(c.par, n).readOnly = True
+pa.appendToggle('Audiomonitor', label='Play input out loud')
+pa.appendMenu('Audiooutdevice', label='Play through')
+c.par.Audiooutdevice.menuSource = "op('audio_monitor').par.device"
+fl('Monitorvolume', 'Play volume', 1.0, 0.0, 2.0, page=pa)
 fl('Invert', 'Invert', 0.0, page=pf)
 fl('Huerotate', 'Hue rotate', 0.0, page=pf)
 fl('Vignette', 'Vignette', 0.3, page=pf)
@@ -642,6 +646,21 @@ try:
     band('low', 8, -5, mix, [('lowpass', A + 'Lowcut')])
     band('mid', 8, -6, mix, [('highpass', A + 'Lowcut'), ('lowpass', A + 'Highcut * 0.5')])
     band('high', 8, -7, mix, [('highpass', A + 'Highcut')])
+    # Monitor: play the input back out (e.g. the virtual cable to your monitor speakers)
+    try:
+        mon = jam.create(audiodeviceoutCHOP, 'audio_monitor')
+        connect(mon, ain)
+        # never into the default device or a virtual cable: if that's the input too it would feed back on itself
+        setexpr(mon, 'active', "{0}Audiomonitor.eval() and (lambda d: bool(d) and 'default' not in d and 'cable' not in d)"
+                               "(str({0}Audiooutdevice.eval()).lower())".format(A))
+        if getattr(mon.par, 'device', None) is not None:
+            mon.par.device.expr = "(lambda v: v if v else me.par.device.default)({}Audiooutdevice.eval())".format(A)
+        p = findpar(mon, ('volume',), ('Volume',))
+        if p is not None:
+            p.expr = A + 'Monitorvolume'
+        place(mon, 6, -3)
+    except Exception as e:
+        warn('could not build the audio monitor: {}'.format(e))
     lvl_all = jam.create(analyzeCHOP, 'lvl_all')
     connect(lvl_all, mix)
     setlike(lvl_all, 'rms', ('function',), ('Function',))

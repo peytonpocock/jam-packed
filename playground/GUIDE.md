@@ -166,6 +166,9 @@ Turn **Beat pulse** up to see it. **Bass level** shows what it hears, and **Beat
 
 ### Audio page
 
+**PC audio when sound goes out over HDMI or USB:** Stereo Mix only hears the built-in Realtek jack. Install the free VB-Audio Virtual Cable, set **CABLE Input** as the default playback device, pick **CABLE Output** as the Input device here, then turn on **Play input out loud** with **Play through** set to your real speakers.
+
+
 The analysis runs in TouchDesigner's own audio nodes: the input is split into bass, mids and highs with audio filters, and each band's level is measured every frame.
 
 - **Listen**: audio analysis on or off.
@@ -175,6 +178,7 @@ The analysis runs in TouchDesigner's own audio nodes: the input is split into ba
 - **Ignore below (noise gate)**: anything quieter counts as silence, so room hum never makes beats.
 - **Find beats in**: Bass (kick drums, best for house and techno), Mids (snares and claps, good for breaks and DnB) or both.
 - **Bass band top** and **Highs band from**: where the bands split, in Hz.
+- **Play input out loud** and **Play through**: plays the input back out of a speaker. Use it with a virtual cable (below) if Windows' own Listen option stays silent.
 - **Bass / Mids / Highs** meters: each band's level from 0 to 1, auto levelled to the loudest recent moment.
 
 ## Drops
