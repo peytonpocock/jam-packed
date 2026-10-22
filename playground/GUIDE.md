@@ -164,7 +164,18 @@ On the FX page, **Auto beat** (key A) makes the Beat pulse follow the music:
 
 Turn **Beat pulse** up to see it. **Bass level** shows what it hears, and **Beat sensitivity** catches more or fewer hits.
 
-It listens to the `audio_in` node, which starts on your default recording device (the mic). To use what the PC is playing instead, open Windows Sound settings, Recording tab, right click, Show disabled devices, enable **Stereo Mix**, then pick it in `audio_in`'s Device menu.
+### Audio page
+
+The analysis runs in TouchDesigner's own audio nodes: the input is split into bass, mids and highs with audio filters, and each band's level is measured every frame.
+
+- **Listen**: audio analysis on or off.
+- **Driver** and **Input device**: where the sound comes from (mic, audio interface, line in). For what the PC itself is playing, open Windows Sound settings, Recording tab, right click, Show disabled devices, enable **Stereo Mix**, then pick it here.
+- **Channel**: both mixed, or just left or right (handy if a DJ feed is on one side of an interface).
+- **Input gain**: turn up until **Input level** bounces around halfway on loud parts.
+- **Ignore below (noise gate)**: anything quieter counts as silence, so room hum never makes beats.
+- **Find beats in**: Bass (kick drums, best for house and techno), Mids (snares and claps, good for breaks and DnB) or both.
+- **Bass band top** and **Highs band from**: where the bands split, in Hz.
+- **Bass / Mids / Highs** meters: each band's level from 0 to 1, auto levelled to the loudest recent moment.
 
 ## Drops
 

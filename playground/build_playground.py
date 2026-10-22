@@ -77,6 +77,38 @@ def setmenu(o, name, *wants):
     return False
 
 
+def findpar(o, names=(), labels=()):
+    """A parameter by one of its likely names, else by words in its label (names differ between TD builds)."""
+    for n in names:
+        p = getattr(o.par, n, None)
+        if p is not None:
+            return p
+    for p in o.pars():
+        if any(l.lower() in p.label.lower() for l in labels):
+            return p
+    return None
+
+
+def setlike(o, value, names=(), labels=()):
+    p = findpar(o, names, labels)
+    if p is None:
+        warn('{} has no parameter like {} / {}'.format(o.name, names, labels))
+        return False
+    try:
+        if p.isMenu and isinstance(value, str):
+            for n, l in zip(p.menuNames, p.menuLabels):
+                if value.lower() in n.lower() or value.lower() in l.lower():
+                    p.val = n
+                    return True
+            warn('{}.{}: no "{}" in {}'.format(o.name, p.name, value, list(p.menuNames)))
+            return False
+        p.val = value
+        return True
+    except Exception as e:
+        warn('{}.{} = {!r} failed: {}'.format(o.name, p.name, value, e))
+        return False
+
+
 def place(o, x, y):
     o.nodeX, o.nodeY = x * 200, -y * 150
 
@@ -175,7 +207,8 @@ if old:
         for p in oc.customPars:
             if p.isOP:
                 saved[p.name] = p.val                     # keep the path, not the operator
-            elif not p.isPulse and p.name not in ('Usebg', 'Videoxfade', 'Nowplaying', 'Audiolevel', 'Beatphase', 'Dropstate'):
+            elif not p.isPulse and p.name not in ('Usebg', 'Videoxfade', 'Nowplaying', 'Audiolevel', 'Beatphase', 'Dropstate',
+                                                       'Inputlevel', 'Bass', 'Mid', 'High'):
                 saved[p.name] = p.eval()
     ow = old.op('src_webcam')
     if ow is not None and getattr(ow.par, 'device', None) is not None:
@@ -284,6 +317,26 @@ fl('Audiolevel', 'Bass level (meter)', 0.0, page=pf)
 c.par.Audiolevel.readOnly = True
 fl('Beatphase', 'Beat phase', 1.0, page=pf)
 c.par.Beatphase.readOnly = True
+
+pa = c.appendCustomPage('Audio')
+pa.appendToggle('Audioon', label='Listen')
+c.par.Audioon = True
+pa.appendMenu('Audiodriver', label='Driver')
+c.par.Audiodriver.menuSource = "op('audio_in').par.driver"
+pa.appendMenu('Audiodevice', label='Input device')
+c.par.Audiodevice.menuSource = "op('audio_in').par.device"
+menu(pa, 'Audiochannel', 'Channel', ['both', 'left', 'right'], ['Both (mixed)', 'Left only', 'Right only'])
+fl('Audiogain', 'Input gain', 1.0, 0.0, 8.0, page=pa)
+fl('Noisegate', 'Ignore below (noise gate)', 0.01, 0.0, 0.2, page=pa)
+fl('Inputlevel', 'Input level (meter)', 0.0, page=pa)
+menu(pa, 'Beatband', 'Find beats in', ['low', 'mid', 'both'],
+     ['Bass: kick drums', 'Mids: snares and claps', 'Bass and mids'])
+fl('Lowcut', 'Bass band top (Hz)', 150.0, 60.0, 400.0, page=pa)
+fl('Highcut', 'Highs band from (Hz)', 5000.0, 2000.0, 10000.0, page=pa)
+for n, l in (('Bass', 'Bass (meter)'), ('Mid', 'Mids (meter)'), ('High', 'Highs (meter)')):
+    fl(n, l, 0.0, page=pa)
+for n in ('Inputlevel', 'Bass', 'Mid', 'High'):
+    getattr(c.par, n).readOnly = True
 fl('Invert', 'Invert', 0.0, page=pf)
 fl('Huerotate', 'Hue rotate', 0.0, page=pf)
 fl('Vignette', 'Vignette', 0.3, page=pf)
@@ -540,14 +593,61 @@ setpar(win, 'winop', out.path)
 setpar(win, 'borders', False)
 place(win, 12, -1)
 
-# ---- Audio in for beat detection: your default recording device (mic).
-# To use what the PC is playing, enable "Stereo Mix" in Windows sound settings
-# and pick it in audio_in's Device menu.
+# ---- Audio analysis, all in TouchDesigner's own audio CHOPs:
+# input device -> pick channel, gain -> split into bass / mids / highs with audio filters
+# -> RMS level of each band every frame. engine.py turns those levels into meters, hits and BPM.
+# To use what the PC is playing, enable "Stereo Mix" in Windows sound settings and pick it as the Input device.
+A = "op('controls').par."
 try:
     ain = jam.create(audiodeviceinCHOP, 'audio_in')
     place(ain, 5, -4)
+    setexpr(ain, 'active', A + 'Audioon.eval()')
+    if getattr(ain.par, 'driver', None) is not None:
+        ain.par.driver.expr = "(lambda v: v if v else me.par.driver.default)({}Audiodriver.eval())".format(A)
+    if getattr(ain.par, 'device', None) is not None:
+        ain.par.device.expr = "(lambda v: v if v else me.par.device.default)({}Audiodevice.eval())".format(A)
+
+    pick = jam.create(selectCHOP, 'audio_pick')
+    connect(pick, ain)
+    setexpr(pick, 'channames', "(lambda a, i: '*' if i == 0 or a.numChans == 0 else a[min(i, a.numChans) - 1].name)"
+                               "(op('audio_in'), {}Audiochannel.menuIndex)".format(A))
+    place(pick, 6, -4)
+
+    mix = jam.create(mathCHOP, 'audio_mix')               # mono, with the input gain
+    connect(mix, pick)
+    setmenu(mix, 'chanop', 'avg', 'Average', 'average')
+    setexpr(mix, 'gain', A + 'Audiogain')
+    place(mix, 7, -4)
+
+    def band(name, x, y, src, kinds):
+        node = src
+        for i, (kind, cut) in enumerate(kinds):
+            f = jam.create(audiofilterCHOP, '{}_f{}'.format(name, i + 1))
+            connect(f, node)
+            setlike(f, kind, ('filter',), ('Filter',))
+            setlike(f, 'freq', ('units',), ('Units',)) if findpar(f, ('units',), ('Units',)) else None
+            p = findpar(f, ('cutoff', 'cutofffrequency', 'cutofffreq', 'freq'), ('Cutoff',))
+            if p is None:
+                warn('{} has no cutoff parameter'.format(f.name))
+            else:
+                p.expr = cut
+            place(f, x + i, y)
+            node = f
+        lvl = jam.create(analyzeCHOP, 'lvl_' + name)
+        connect(lvl, node)
+        setlike(lvl, 'rms', ('function',), ('Function',))
+        place(lvl, x + len(kinds), y)
+        return lvl
+
+    band('low', 8, -5, mix, [('lowpass', A + 'Lowcut')])
+    band('mid', 8, -6, mix, [('highpass', A + 'Lowcut'), ('lowpass', A + 'Highcut * 0.5')])
+    band('high', 8, -7, mix, [('highpass', A + 'Highcut')])
+    lvl_all = jam.create(analyzeCHOP, 'lvl_all')
+    connect(lvl_all, mix)
+    setlike(lvl_all, 'rms', ('function',), ('Function',))
+    place(lvl_all, 8, -4)
 except Exception as e:
-    warn('could not create the audio input: {}'.format(e))
+    warn('could not build the audio analysis: {}'.format(e))
 
 # ---- Logic: engine, slider buttons, keyboard, per-frame video playlist
 eng = jam.create(textDAT, 'engine')

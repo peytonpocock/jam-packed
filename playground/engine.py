@@ -287,30 +287,49 @@ def next_clip(fade=True):
 
 
 
-# ---------- audio beat detection ----------
-# Listens to the audio_in CHOP (mic, or "Stereo Mix" for what the PC is playing),
-# finds kick drum hits in the bass band, and estimates the tempo from the gaps
-# between them. Autobeat on the FX page picks how the Beat pulse uses it.
+# ---------- audio analysis and beat detection ----------
+# TouchDesigner's audio CHOPs (built by build_playground.py) split the input from the
+# Audio page into bass / mids / highs and give an RMS level for each every frame.
+# Here those levels become meters, kick or snare hits, and a BPM estimate.
+# Autobeat on the FX page picks how the Beat pulse uses it.
 
-_beat = {'prev_bass': 0.0, 'flux_mean': 0.0, 'flux_var': 0.0, 'floor': 0.0, 'peak': 1e-6,
+_beat = {'prev': 0.0, 'flux_mean': 0.0, 'flux_var': 0.0, 'peak': 1e-6,
+         'band_peak': {'low': 1e-6, 'mid': 1e-6, 'high': 1e-6},
          'last_hit': -10.0, 'hits': [], 'bpm': None, 'anchor': 0.0, 'phase': 1.0}
 
 
-def _bass_level():
-    """Bass (40 to 160 Hz) energy and overall loudness of the latest audio chunk."""
+def _chop_level(name):
+    o = J(name)
+    if o is None or o.numChans == 0:
+        return None
+    return float(abs(o[0][0]))
+
+
+def _fft_levels():
+    """Fallback if the audio CHOPs are missing: band levels straight from audio_in with numpy."""
     a = J('audio_in')
     if a is None or a.numChans == 0 or a.numSamples < 64:
         return None
     import numpy as np
     x = a.numpyArray()
-    x = x.mean(axis=0) if x.ndim > 1 else x
-    n = len(x)
+    x = (x.mean(axis=0) if x.ndim > 1 else x) * C().par.Audiogain.eval()
     rate = max(a.rate, 1.0)
-    spec = np.abs(np.fft.rfft(x * np.hanning(n)))
-    f = np.fft.rfftfreq(n, 1.0 / rate)
-    band = spec[(f >= 40) & (f <= 160)]
-    bass = float(band.mean()) if len(band) else 0.0
-    return bass, float(np.sqrt(np.mean(x * x)))
+    spec = np.abs(np.fft.rfft(x * np.hanning(len(x)))) / len(x)
+    f = np.fft.rfftfreq(len(x), 1.0 / rate)
+    lo, hi = C().par.Lowcut.eval(), C().par.Highcut.eval()
+
+    def bandsum(m):
+        return float(np.sqrt(np.sum(spec[m] ** 2)))
+    return {'low': bandsum((f >= 30) & (f < lo)), 'mid': bandsum((f >= lo) & (f < hi * 0.5)),
+            'high': bandsum(f >= hi), 'all': float(np.sqrt(np.mean(x * x)))}
+
+
+def audio_levels():
+    """Raw band levels this frame: {'low', 'mid', 'high', 'all'}, or None with no audio."""
+    got = {k: _chop_level('lvl_' + k) for k in ('low', 'mid', 'high', 'all')}
+    if any(v is None for v in got.values()):
+        return _fft_levels()
+    return got
 
 
 def _tempo(hits):
@@ -333,27 +352,37 @@ def _tempo(hits):
 
 
 def beat_frame(c, now):
+    lv = audio_levels() if c.par.Audioon.eval() else None
+    if lv is None:
+        return
+    b = _beat
+    gate = c.par.Noisegate.eval()
+    c.par.Inputlevel = min(1.0, lv['all'] * 2.0)
+    quiet = lv['all'] < gate
+    # meters: each band against its own loudest recent level (slow automatic gain)
+    for k, par in (('low', 'Bass'), ('mid', 'Mid'), ('high', 'High')):
+        v = 0.0 if quiet else lv[k]
+        b['band_peak'][k] = max(v, b['band_peak'][k] * 0.997, gate * 0.5, 1e-6)
+        getattr(c.par, par).val = min(1.0, v / b['band_peak'][k])
+    which = c.par.Beatband.eval()
+    if which == 'both':
+        sig = c.par.Bass.eval() + c.par.Mid.eval()
+    else:
+        sig = c.par.Bass.eval() if which == 'low' else c.par.Mid.eval()
+    c.par.Audiolevel = min(1.0, sig)
+
     mode = c.par.Autobeat.eval()
     if mode == 'off':
         return
-    got = _bass_level()
-    if got is None:
-        return
-    bass, loud = got
-    b = _beat
-    # meter: bass level relative to the loudest recent bass
-    b['peak'] = max(bass, b['peak'] * 0.995)
-    c.par.Audiolevel = min(1.0, bass / max(b['peak'], 1e-6))
-
-    # onset: a jump in bass well above its usual frame-to-frame jumps
-    flux = max(0.0, bass - b['prev_bass'])
-    b['prev_bass'] = bass
+    # onset: a jump in the chosen band well above its usual frame-to-frame jumps
+    flux = max(0.0, sig - b['prev'])
+    b['prev'] = sig
     k = 0.03
     b['flux_mean'] += k * (flux - b['flux_mean'])
     b['flux_var'] += k * ((flux - b['flux_mean']) ** 2 - b['flux_var'])
     sens = c.par.Beatsens.eval()
     thresh = b['flux_mean'] + (3.2 - 2.4 * sens) * (b['flux_var'] ** 0.5)
-    hit = flux > thresh and bass > 0.15 * b['peak'] and now - b['last_hit'] > 0.22
+    hit = (not quiet) and flux > thresh and sig > 0.3 and now - b['last_hit'] > 0.22
 
     if hit:
         b['last_hit'] = now
