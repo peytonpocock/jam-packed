@@ -1,0 +1,21 @@
+BEGIN:VCALENDAR
+VERSION:2.0
+PRODID:-//Jam Packed//Event//EN
+CALSCALE:GREGORIAN
+METHOD:PUBLISH
+BEGIN:VEVENT
+UID:jampacked-2027-02-06@peyton.media
+DTSTAMP:20261202T120000Z
+DTSTART:20270206T180000Z
+DTEND:20270207T020000Z
+SUMMARY:Jam Packed: Garage + D&B
+LOCATION:Anella\, Bread St\, Penzance
+DESCRIPTION:A night of Garage + D&B at Anella.\n\nTrevaylor 6pm to 8pm\nChasm 8pm to 10pm\nChappers 10pm to 12am\nIronside 12am to 2am\n\nMario Kart from 6pm to 9pm. £3 on the door. 18+.\n\nhttps://peyton.media/jampacked
+URL:https://peyton.media/jampacked
+BEGIN:VALARM
+ACTION:DISPLAY
+DESCRIPTION:Jam Packed tomorrow
+TRIGGER:-P1D
+END:VALARM
+END:VEVENT
+END:VCALENDAR

@@ -9,3 +9,10 @@ Videos/
 *.mov
 __pycache__/
 plugins/
+# Website (Astro app for Webflow Cloud)
+node_modules/
+dist/
+.astro/
+.wrangler/
+.dev.vars
+*-original.png
