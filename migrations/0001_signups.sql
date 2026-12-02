@@ -1,6 +1,0 @@
-CREATE TABLE IF NOT EXISTS signups (
-  id INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL,
-  email TEXT NOT NULL UNIQUE,
-  name TEXT,
-  created_at TEXT NOT NULL DEFAULT (datetime('now'))
-);
