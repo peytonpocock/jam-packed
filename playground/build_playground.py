@@ -208,7 +208,8 @@ if old:
             if p.isOP:
                 saved[p.name] = p.val                     # keep the path, not the operator
             elif not p.isPulse and p.name not in ('Usebg', 'Videoxfade', 'Nowplaying', 'Audiolevel', 'Beatphase', 'Dropstate',
-                                                       'Inputlevel', 'Bass', 'Mid', 'High'):
+                                                       'Inputlevel', 'Bass', 'Mid', 'High', 'Faderstatus') \
+                    and not p.name.startswith('Faderval'):
                 saved[p.name] = p.eval()
     ow = old.op('src_webcam')
     if ow is not None and getattr(ow.par, 'device', None) is not None:
@@ -373,6 +374,39 @@ menu(pd, 'Dropcuts', 'Video cuts', ['off', 'bar', 'half', 'beat'],
 t = pd.appendToggle('Droplooks', label='Change look every bar')[0]
 t.default = True
 t.val = True
+
+# Faders page: the public fader box (any USB MIDI controller). Targets come from engine.py.
+import ast
+_fader_cfg = {}
+for _node in ast.parse(open(ROOT + '/engine.py').read()).body:
+    if isinstance(_node, ast.Assign) and getattr(_node.targets[0], 'id', '') in ('FADER_TARGETS', 'FADER_DEFAULTS', 'FADER_COUNT'):
+        _fader_cfg[_node.targets[0].id] = ast.literal_eval(_node.value)
+pz = c.appendCustomPage('Faders')
+t = pz.appendToggle('Faderson', label='Use fader box')[0]
+t.default = True
+t.val = True
+pz.appendInt('Faderdevice', label='MIDI device ID')
+c.par.Faderdevice.normMin, c.par.Faderdevice.normMax = 0, 8
+c.par.Faderdevice.default = 1
+c.par.Faderdevice = 1
+pz.appendStr('Fadermap', label='Fader channels (1 to 6)')
+c.par.Fadermap.default = 'ch4ctrl2 ch4ctrl3 ch4ctrl4 ch4ctrl5 ch4ctrl6 ch4ctrl7'
+c.par.Fadermap = c.par.Fadermap.default
+pz.appendPulse('Faderlearn', label='Learn faders (then move 1 to 6 in order)')
+pz.appendToggle('Faderflip', label='Flip fader direction')
+_tkeys = [k for k, _, _ in _fader_cfg['FADER_TARGETS']]
+_tlabels = [l for _, l, _ in _fader_cfg['FADER_TARGETS']]
+for _i in range(1, _fader_cfg['FADER_COUNT'] + 1):
+    menu(pz, 'Fader{}'.format(_i), 'Fader {} controls'.format(_i), _tkeys, _tlabels,
+         _fader_cfg['FADER_DEFAULTS'][_i - 1])
+fl('Faderidle', 'Reset after nobody touches it (seconds)', 45.0, 5.0, 300.0, page=pz)
+fl('Faderreturn', 'Glide back (seconds)', 4.0, 0.0, 20.0, page=pz)
+pz.appendPulse('Faderreset', label='Reset now')
+pz.appendStr('Faderstatus', label='Status')
+c.par.Faderstatus.readOnly = True
+for _i in range(1, _fader_cfg['FADER_COUNT'] + 1):
+    fl('Faderval{}'.format(_i), 'Fader {} (meter)'.format(_i), 0.0, page=pz)
+    getattr(c.par, 'Faderval{}'.format(_i)).readOnly = True
 
 pc = c.appendCustomPage('Camera')
 menu(pc, 'Source', 'Source', ['kinect', 'webcam', 'demo', 'ai', 'hybrid'],
@@ -720,6 +754,25 @@ ke.text = ("def onOffToOn(channel, sampleIndex, val, prev):\n"
            "    op('engine').module.on_key(channel.name)\n"
            "    return\n")
 place(ke, 3, -4)
+
+# Fader box: reads the USB MIDI controller. engine.py turns fader moves into slider changes.
+try:
+    mi = jam.create(midiinCHOP, 'faders_in')
+    dev = findpar(mi, ('id', 'deviceid'), ('Device ID',))
+    if dev is not None:
+        dev.expr = "op('controls').par.Faderdevice"
+    else:
+        warn('faders_in has no Device ID parameter, set it by hand')
+    setlike(mi, True, ('simplified',), ('Simplified',))
+    nrm = findpar(mi, ('normalize',), ('Normalize',))
+    if nrm is not None and nrm.isMenu:
+        setlike(mi, '0 to 1', ('normalize',), ('Normalize',))
+    act = findpar(mi, ('active',), ('Active',))
+    if act is not None:
+        act.expr = "op('controls').par.Faderson"
+    place(mi, 5, -4)
+except Exception as e:
+    warn('could not build the fader box input: {}'.format(e))
 
 fe = jam.create(executeDAT, 'frame_exec')
 for p in ('start', 'create', 'exit', 'frameend', 'playstatechange', 'devicechange'):

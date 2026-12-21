@@ -1,7 +1,7 @@
 # Kinect visuals playground: tonight's setup guide
 
 Goal for tonight: the Kinect sees people, three shader looks react to them, and a
-handful of sliders (future MIDI faders) change the vibe.
+handful of sliders (and the public fader box) change the vibe.
 
 ## What's in the kit
 
@@ -104,7 +104,7 @@ The keys work when the **output window** has focus (press F, click on it).
 In the network editor some letters are TouchDesigner shortcuts, so use the
 slider panel there instead.
 
-**Sliders (the future MIDI faders):** Intensity, Hue, Hue speed, Trail, Warp,
+**Sliders:** Intensity, Hue, Hue speed, Trail, Warp,
 Glow, Shape, Zoom, Spin, Master. They glide smoothly to new values, so preset
 changes crossfade instead of jumping. Shape means something different per look:
 trail colour drift (neon), swirl size (liquid), number of mirror segments (kaleido).
@@ -152,11 +152,48 @@ Crystal, Glitch. **L** cycles through them.
 - If the Kinect plays up mid party, switch Source to **Demo dancers** or
   **Webcam** and it keeps going.
 
-## Later: MIDI
+## Fader box (for the public)
 
-Every slider lives on the **controls** node, and the visuals only read from
-there. Hooking up the fader box later means adding a MIDI In CHOP that writes
-into those same parameters, so presets, smoothing and the keyboard all keep working.
+The 6 fader USB box lets anyone change the visuals. Each fader drives one thing,
+picked on the **Faders** page. A fader only takes over once someone moves it, and
+when nobody has touched the box for a while, everything it changed glides back
+to how you had it.
+
+**Setup (once):**
+
+1. Plug the box in and close anything else that might grab it (Ableton, browser MIDI pages).
+2. In TouchDesigner, **Dialogs > MIDI Device Mapper**: the box should already be
+   there from your first test. Note its **ID** (it was 1).
+3. Rebuild the playground (run the build line in the Textport). It adds a node
+   called **faders_in** and a **Faders** page on the slider panel.
+4. Move each fader and watch the **Fader 1 to 6 (meter)** bars on the Faders page.
+   If they move, you're done. If not, check **MIDI device ID**, or press
+   **Learn faders** and move fader 1, then 2, and so on up to 6.
+5. If a fader works backwards, turn on **Flip fader direction**.
+
+Your own test node (midiin1) can stay or go, it doesn't matter.
+
+**Faders page:**
+
+- **Use fader box**: on or off. Turning it off glides everything back.
+- **Fader 1 to 6 controls**: what each fader does. Defaults are Look, Colour,
+  Colour cycling speed, Speed (zoom and spin), Trails and warp, Glitch. Other
+  choices: Zoom, Spin, Intensity, Trails, Warp, Glow and bloom, Shape, Kaleido
+  mirrors, Mirror mode, Posterize, Invert, Hue rotate, Grain, Beat pulse, Video
+  amount, Video colour, Video saturation, Video blend mode, or Nothing.
+- **Reset after nobody touches it**: seconds of no fader movement before things
+  reset (45 by default).
+- **Glide back**: how long the reset takes (4 seconds).
+- **Reset now**: snap straight back.
+- **Status**: resting, in use (with a countdown), or gliding back.
+
+The ranges are capped so the public can't wreck it (glitch tops out early). To change a
+range, or add a new kind of target, edit `FADER_TARGETS` near the fader section
+in `engine.py` and rebuild.
+
+Things that play nicely together: loading a preset or pressing R makes that the
+new resting state, drops take over the sliders while they run (faders pause),
+and the sliders still glide, so jumpy hands look smooth.
 
 ## Auto beat from the mic or PC audio
 
