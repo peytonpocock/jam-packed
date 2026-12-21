@@ -1,5 +1,5 @@
 # engine.py
-# Runtime logic for the playground: presets, keyboard shortcuts, calibration.
+# Runtime logic for the playground: presets, keyboard shortcuts, calibration, fader box.
 # The build script loads this file into a Text DAT called "engine" inside the
 # "jam" network. Edit it here; press R in the build Text DAT or re-run the
 # build to pick up changes.
@@ -67,6 +67,7 @@ def apply_preset(slot):
             par = getattr(c.par, name)
             par.val = par.default
     c.par.Slot = int(slot)
+    fader_forget()
     say('Preset {}: {}'.format(slot, p.get('name', '')))
 
 
@@ -98,6 +99,7 @@ def randomize():
     c.par.Shape = random.random()
     c.par.Zoom = random.uniform(-0.3, 0.8)
     c.par.Spin = random.uniform(-0.5, 0.5)
+    fader_forget()
     say('Randomized')
 
 
@@ -548,6 +550,223 @@ def drop_frame(c, now):
         c.par.Look = _drop['saved']['Look']             # land back on your look as it eases out
 
 
+
+# ---------- fader box (public MIDI faders) ----------
+# Each fader drives one "target" picked on the Faders page. A fader only takes
+# over once someone moves it. When nobody touches the box for a while,
+# everything it changed glides back to how you had it.
+
+FADER_COUNT = 6
+FADER_DEFAULTS = ['look', 'hue', 'huespeed', 'motion', 'trippy', 'glitch']
+# key, menu label, [(parameter, low, high)]; low/high None means a menu picked along the fader
+FADER_TARGETS = [
+    ('none', 'Nothing', []),
+    ('look', 'Look (all 8 along the fader)', [('Look', None, None)]),
+    ('hue', 'Colour', [('Hue', 0.0, 1.0)]),
+    ('huespeed', 'Colour cycling speed', [('Huespeed', 0.0, 0.9)]),
+    ('motion', 'Speed: zoom and spin', [('Zoom', 0.0, 0.9), ('Spin', 0.0, 0.7)]),
+    ('zoom', 'Zoom (in to out)', [('Zoom', -0.6, 0.9)]),
+    ('spin', 'Spin (left to right)', [('Spin', -0.7, 0.7)]),
+    ('intensity', 'Intensity', [('Intensity', 0.2, 1.0)]),
+    ('trippy', 'Trails and warp', [('Trail', 0.3, 0.95), ('Warp', 0.0, 1.0)]),
+    ('trail', 'Trails', [('Trail', 0.2, 0.97)]),
+    ('warp', 'Warp', [('Warp', 0.0, 1.0)]),
+    ('glow', 'Glow and bloom', [('Glow', 0.1, 0.9), ('Bloom', 0.0, 0.7)]),
+    ('shape', 'Shape', [('Shape', 0.0, 1.0)]),
+    ('glitch', 'Glitch: RGB split, scanlines, pixels',
+     [('Rgbsplit', 0.0, 0.6), ('Scanlines', 0.0, 0.5), ('Pixelate', 0.0, 0.35)]),
+    ('kaleido', 'Kaleido mirrors', [('Kaleido', 0, 10)]),
+    ('mirror', 'Mirror mode', [('Mirror', None, None)]),
+    ('posterize', 'Posterize', [('Posterize', 0.0, 0.8)]),
+    ('invert', 'Invert', [('Invert', 0.0, 1.0)]),
+    ('huerotate', 'Hue rotate', [('Huerotate', 0.0, 1.0)]),
+    ('grain', 'Grain', [('Grain', 0.0, 0.7)]),
+    ('pulse', 'Beat pulse', [('Pulse', 0.0, 1.0)]),
+    ('videomix', 'Video amount', [('Videomix', 0.0, 1.0)]),
+    ('videohue', 'Video colour', [('Videohue', 0.0, 1.0)]),
+    ('videosat', 'Video saturation', [('Videosat', 0.0, 2.0)]),
+    ('blend', 'Video blend mode', [('Videoblend', None, None)]),
+]
+_TARGETS = {k: pars for k, _, pars in FADER_TARGETS}
+_fad = {'last': {}, 'idx': {}, 'home': {}, 'touch': 0.0, 'returning': None, 'learn': None, 'prev': {}}
+
+
+def _status(c, text):
+    if c.par.Faderstatus.eval() != text:
+        c.par.Faderstatus = text
+
+
+def _fader_chop():
+    return J('faders_in')
+
+
+def _fader_names(c):
+    return c.par.Fadermap.eval().replace(',', ' ').split()
+
+
+def _fader_value(chop, name, flip):
+    ch = chop.chan(name) if chop is not None else None
+    if ch is None:
+        return None
+    v = float(ch.eval())
+    if v > 1.0:                                       # raw 0 to 127 if Normalize is off
+        v /= 127.0
+    v = min(max(v, 0.0), 1.0)
+    return 1.0 - v if flip else v
+
+
+def _remember_home(c, pars):
+    for name, _, _ in pars:
+        if name not in _fad['home']:
+            p = getattr(c.par, name, None)
+            if p is not None:
+                _fad['home'][name] = p.menuIndex if p.isMenu else p.eval()
+
+
+def _apply_fader(c, i, v):
+    pars = _TARGETS.get(getattr(c.par, 'Fader{}'.format(i)).eval(), [])
+    _remember_home(c, pars)
+    for name, lo, hi in pars:
+        p = getattr(c.par, name, None)
+        if p is None:
+            continue
+        if lo is None:                                # menu: split the fader into equal zones
+            n = len(p.menuNames)
+            pos = v * n
+            cur = _fad['idx'].get((i, name), p.menuIndex)
+            new = min(int(pos), n - 1)
+            # a little stickiness so a fader resting on a border doesn't flicker
+            if new > cur and pos - new < 0.15 or new < cur and new + 1 - pos < 0.15:
+                new = cur
+            _fad['idx'][(i, name)] = new
+            if p.menuIndex != new:
+                p.menuIndex = new
+        else:
+            _set(p, lo + (hi - lo) * v)
+
+
+def fader_reset(now=None, glide=True):
+    """Send everything the faders changed back to how it was before anyone touched them."""
+    if not _fad['home']:
+        return
+    c = C()
+    if glide and c.par.Faderreturn.eval() > 0:
+        start = {}
+        for name in _fad['home']:
+            p = getattr(c.par, name)
+            start[name] = p.menuIndex if p.isMenu else p.eval()
+        _fad['returning'] = {'start': now or absTime.seconds, 'from': start}
+        _status(c, 'gliding back')
+    else:
+        for name, v in _fad['home'].items():
+            _set(getattr(c.par, name), v)
+        fader_forget()
+        _status(c, 'resting')
+
+
+def fader_forget():
+    """Presets and randomize call this: what they set becomes the new resting state."""
+    _fad['home'] = {}
+    _fad['idx'] = {}
+    _fad['returning'] = None
+
+
+def fader_learn():
+    _fad['learn'] = []
+    chop = _fader_chop()
+    _fad['prev'] = {ch.name: float(ch.eval()) for ch in chop.chans()} if chop is not None else {}
+    C().par.Faderstatus = 'Learning: move fader 1'
+    say('Fader learn: move each fader in turn, fader 1 first')
+
+
+def _learn_frame(c, chop):
+    if chop is None:
+        return
+    found = _fad['learn']
+    for ch in chop.chans():
+        if 'ctrl' not in ch.name:
+            continue
+        v = float(ch.eval())
+        old = _fad['prev'].get(ch.name)
+        _fad['prev'][ch.name] = v
+        if old is None or ch.name in found:
+            continue
+        if abs(v - old) > (2.0 if max(old, v) > 1.0 else 2.0 / 127):
+            found.append(ch.name)
+            if len(found) >= FADER_COUNT:
+                c.par.Fadermap = ' '.join(found)
+                _fad['learn'] = None
+                _fad['last'] = {}
+                _status(c, 'learned')
+                say('Faders learned: ' + ' '.join(found))
+                return
+            _status(c, 'Learning: move fader {}'.format(len(found) + 1))
+
+
+def fader_frame(c, now):
+    chop = _fader_chop()
+    if _fad['learn'] is not None:
+        _learn_frame(c, chop)
+        return
+    names = _fader_names(c)
+    flip = bool(c.par.Faderflip.eval())
+    on = bool(c.par.Faderson.eval())
+    moved = []
+    for i in range(1, FADER_COUNT + 1):
+        v = _fader_value(chop, names[i - 1], flip) if i <= len(names) else None
+        if v is None:
+            continue
+        meter = getattr(c.par, 'Faderval{}'.format(i), None)
+        if meter is not None and abs(meter.eval() - v) > 1e-4:
+            meter.val = v
+        last = _fad['last'].get(i)
+        _fad['last'][i] = v
+        if last is not None and abs(v - last) > 0.5 / 127:   # the first reading is just where it sits
+            moved.append((i, v))
+
+    if not on:
+        if _fad['home'] and not _fad['returning']:
+            fader_reset(now)
+    elif moved and not _drop['on']:                  # drops own the sliders while they run
+        _fad['touch'] = now
+        _fad['returning'] = None
+        for i, v in moved:
+            _apply_fader(c, i, v)
+    if _drop['on']:
+        _fad['touch'] = max(_fad['touch'], now - 1.0)  # no reset in the middle of a drop
+        return
+
+    r = _fad['returning']
+    if r:
+        dur = max(c.par.Faderreturn.eval(), 0.01)
+        x = min(1.0, (now - r['start']) / dur)
+        e = x * x * (3 - 2 * x)
+        for name, home in _fad['home'].items():
+            p = getattr(c.par, name)
+            if p.isMenu:
+                if e >= 0.5:
+                    p.menuIndex = int(home)
+            else:
+                _set(p, float(r['from'][name]) + (float(home) - float(r['from'][name])) * e)
+        if x >= 1.0:
+            fader_forget()
+            _status(c, 'resting')
+        return
+
+    if _fad['home']:
+        idle = now - _fad['touch']
+        wait = c.par.Faderidle.eval()
+        if idle > wait:
+            fader_reset(now)
+        else:
+            _status(c, 'in use, resets in {}s'.format(int(wait - idle) + 1))
+    elif not on:
+        _status(c, 'off')
+    elif chop is None or not _fad['last']:
+        _status(c, 'waiting: move a fader')
+    elif c.par.Faderstatus.eval() != 'learned':
+        _status(c, 'resting')
+
 _mp = {'state': None}
 
 
@@ -624,6 +843,12 @@ def on_frame():
     except Exception as e:
         _drop['on'] = False
         say('Drop problem: {}'.format(e))
+    try:
+        fader_frame(c, now)
+    except Exception as e:
+        if not _fad.get('err'):
+            say('Fader box problem: {}'.format(e))
+            _fad['err'] = True
     if not _vid['started']:
         if int(absTime.frame) % 120 == 0:               # retry now and then until clips appear
             next_clip(fade=False)
@@ -699,6 +924,8 @@ def on_pulse(name):
         'Reloadlib': reload_library,
         'Drop': trigger_drop,
         'Findai': find_ai_mask,
+        'Faderlearn': fader_learn,
+        'Faderreset': lambda: fader_reset(glide=False),
     }
     if name in actions:
         actions[name]()
