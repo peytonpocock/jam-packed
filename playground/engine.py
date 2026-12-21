@@ -565,7 +565,7 @@ FADER_TARGETS = [
     ('hue', 'Colour', [('Hue', 0.0, 1.0)]),
     ('huespeed', 'Colour cycling speed', [('Huespeed', 0.0, 0.9)]),
     ('motion', 'Speed: zoom and spin', [('Zoom', 0.0, 0.9), ('Spin', 0.0, 0.7)]),
-    ('zoom', 'Zoom (in to out)', [('Zoom', -0.6, 0.9)]),
+    ('zoom', 'Zoom (in to out)', [('Zoom', -1.0, 1.4)]),
     ('spin', 'Spin (left to right)', [('Spin', -0.7, 0.7)]),
     ('intensity', 'Intensity', [('Intensity', 0.2, 1.0)]),
     ('trippy', 'Trails and warp', [('Trail', 0.3, 0.95), ('Warp', 0.0, 1.0)]),
@@ -610,6 +610,8 @@ def _fader_value(chop, name, flip):
         return None
     v = float(ch.eval())
     if v > 1.0:                                       # raw 0 to 127 if Normalize is off
+        _fad['raw'] = True
+    if _fad.get('raw'):
         v /= 127.0
     v = min(max(v, 0.0), 1.0)
     return 1.0 - v if flip else v
